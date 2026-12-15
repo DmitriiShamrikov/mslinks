@@ -265,4 +265,16 @@ public class WriteTests {
 		assertEquals("<SavedGames>\\pause.bat", link.getLink().resolveTarget());
 		assertArrayEquals(WriteTestData.knownfolderlink, serializeLink(link.getLink(), "knownfolderlink"));
 	}
+
+	@Test
+	public void TestIdListOverwrite() throws ShellLinkException, IOException {
+		var link = createLink();
+		link.setLocalTarget(PROJECT_DRIVE, PROJECT_DIR + "\\test.txt", Options.ForceTypeFile);
+		link.setLocalTarget(PROJECT_DRIVE, PROJECT_DIR + "\\pause.bat", Options.ForceTypeFile)
+			.getLink()
+				.setRelativePath(RELATIVE_PATH + "\\pause.bat")
+				.setWorkingDir(PROJECT_PATH);
+
+		assertArrayEquals(WriteTestData.basiclink, serializeLink(link.getLink(), "basiclink"));
+	}
 }

@@ -212,10 +212,8 @@ public class ShellLink {
 
 	public LinkTargetIDList getTargetIdList() { return idlist; }
 	public LinkTargetIDList createTargetIdList() {
-		if (idlist == null) {
-			idlist = new LinkTargetIDList();
-			header.getLinkFlags().setHasLinkTargetIDList();
-		}
+		idlist = new LinkTargetIDList();
+		header.getLinkFlags().setHasLinkTargetIDList();
 		return idlist;
 	}
 	public ShellLink removeTargetIdList() {
