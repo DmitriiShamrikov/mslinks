@@ -16,6 +16,7 @@ package io;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
@@ -177,10 +178,9 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 						hasBeenFullySerialized = false;
 
 						int size = block.size - bytesSerialized;
-						byte[] arr = new byte[size];
 						try
 						{
-							read(arr, 0, size, "leftover data");
+							readBytes(size, "leftover data");
 						}
 						catch (Exception e)
 						{
@@ -306,12 +306,22 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 	}
 
 	/**
-	 * reads exactly numBytes bytes, see {@link ByteReader#readBytes(int)}
+	 * reads exactly numBytes bytes. The buffer grows with the data that is actually read,
+	 * so a size taken from the file can't force an allocation larger than the file itself
 	 */
 	public byte[] readBytes(int numBytes, String name) throws IOException
 	{
-		byte[] data = asReader().readBytes(numBytes);
+		if (numBytes < 0)
+		{
+			throw new IOException(String.format("Can't read %d bytes", numBytes));
+		}
+
+		byte[] data = asReader().readNBytes(numBytes);
 		logArray(data, data.length, name, null);
+		if (data.length != numBytes)
+		{
+			throw new EOFException(String.format("Can't read %d bytes, reached end of file", numBytes));
+		}
 		return data;
 	}
 

@@ -17,6 +17,7 @@ package mslinks.data;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 
 import io.ByteReader;
 import io.ByteWriter;
@@ -123,10 +124,9 @@ public class ItemIDFS extends ItemID {
 		// last 2 bytes are the offset to the hidden list
 		// someone had a briliant fucking idea to put offset in the end of the block, here goes the mess
 		int bytesParsed = serializer.getPosition() - startPos;
-		byte[] dataChunk = new byte[restOfDataSize];
-
 		serializer.setSuspendLogging(true);
-		serializer.read(dataChunk, 0, dataChunk.length - 2, "hidden chunk");
+		// the last 2 bytes of the chunk are filled in below
+		byte[] dataChunk = Arrays.copyOf(serializer.readBytes(restOfDataSize - 2, "hidden chunk"), restOfDataSize);
 		int hiddenOffset = (int)serializer.read(2, "hiddenOffset");
 		serializer.setSuspendLogging(false);
 
