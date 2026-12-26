@@ -100,25 +100,6 @@ public class ByteReader extends InputStream implements SerializerStream<ByteRead
 		return value;
 	}
 
-	/**
-	 * reads exactly numBytes bytes. The buffer grows with the data that is actually read,
-	 * so a size taken from the file can't force an allocation larger than the file itself
-	 */
-	public byte[] readBytes(int numBytes) throws IOException
-	{
-		if (numBytes < 0)
-		{
-			throw new IOException(String.format("Can't read %d bytes", numBytes));
-		}
-
-		byte[] data = readNBytes(numBytes);
-		if (data.length != numBytes)
-		{
-			throw new EOFException(String.format("Can't read %d bytes, reached end of file", numBytes));
-		}
-		return data;
-	}
-
 	public long read(int numBytes) throws IOException
 	{
 		if (numBytes > buffer.length)

@@ -44,8 +44,7 @@ public class VistaIDList implements Serializable {
 		int s = (int)serializer.read(2, "item id size");
 		while (s != 0) {
 			s -= 2;
-			byte[] b = new byte[s];
-			serializer.read(b, 0, s, "item id data");
+			byte[] b = serializer.readBytes(s, "item id data");
 			list.add(b);
 			s = (int)serializer.read(2, "item id size");
 		}		

@@ -23,6 +23,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -561,6 +562,7 @@ public class ReadTests {
 
 	private static final int HEADER_SIZE = 0x4c;
 	private static final int LINK_FLAGS_OFFSET = 0x14;
+	private static final int HAS_LINK_TARGET_ID_LIST = 0x1;
 	private static final int HAS_LINK_INFO = 0x2;
 	private static final int IS_UNICODE = 0x80;
 
@@ -590,6 +592,32 @@ public class ReadTests {
 		// link info: size, header size, flags (VolumeIDAndLocalBasePath), volume id offset ~2GB, local base path offset,
 		// common network relative link offset, common path suffix offset
 		createLink(createLinkData(IS_UNICODE | HAS_LINK_INFO, 28, 28, 1, 0x7fffff00, 28, 0, 28, 0));
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestItemIdSizeBeyondEndOfFile() throws IOException, ShellLinkException {
+		// id list size, then an item id of unknown type that declares 0x7fff bytes of data, followed by 4 bytes
+		var data = new ByteArrayOutputStream();
+		data.write(createLinkData(IS_UNICODE | HAS_LINK_TARGET_ID_LIST));
+		data.write(new byte[] { (byte)0xff, 0x7f, (byte)0xff, 0x7f, 0, 1, 2, 3, 4 });
+		createLink(data.toByteArray());
+	}
+
+	@Test(timeout = 10000)
+	public void TestReadBytes() throws IOException {
+		var serializer = new Serializer<>(new ByteReader(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 })));
+		assertArrayEquals(new byte[] { 1, 2, 3 }, serializer.readBytes(3, "data"));
+		assertEquals(3, serializer.getPosition());
+	}
+
+	@Test(expected = EOFException.class, timeout = 10000)
+	public void TestReadBytesSizeBeyondEndOfFile() throws IOException {
+		new Serializer<>(new ByteReader(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 }))).readBytes(0x7ffffff7, "data");
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestReadBytesNegativeSize() throws IOException {
+		new Serializer<>(new ByteReader(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 }))).readBytes(-1, "data");
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)

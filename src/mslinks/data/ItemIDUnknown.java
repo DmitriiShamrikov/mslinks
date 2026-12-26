@@ -37,8 +37,7 @@ public class ItemIDUnknown extends ItemID {
 		super.load(serializer, maxSize);
 		
 		int bytesRead = serializer.getPosition() - startPos;
-		data = new byte[maxSize - bytesRead];
-		serializer.read(data, 0, data.length, "data");
+		data = serializer.readBytes(maxSize - bytesRead, "data");
 	}
 
 	@Override
