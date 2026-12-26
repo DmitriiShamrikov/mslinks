@@ -34,8 +34,7 @@ public class Stub implements Serializable {
 	public Stub(Serializer<ByteReader> serializer, int sz, int sgn) throws IOException {
 		int len = sz - 8;
 		sign = sgn;
-		data = new byte[len];
-		serializer.read(data, 0, data.length, "stub data");
+		data = serializer.readBytes(len, "stub data");
 	}
 	
 	@Override

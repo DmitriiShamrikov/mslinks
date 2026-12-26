@@ -305,6 +305,16 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 		return numBytes;
 	}
 
+	/**
+	 * reads exactly numBytes bytes, see {@link ByteReader#readBytes(int)}
+	 */
+	public byte[] readBytes(int numBytes, String name) throws IOException
+	{
+		byte[] data = asReader().readBytes(numBytes);
+		logArray(data, data.length, name, null);
+		return data;
+	}
+
 	public int read(String name) throws IOException
 	{
 		return read(name, Serializer::defaultFormatter);

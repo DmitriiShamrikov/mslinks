@@ -22,8 +22,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 import org.junit.Test;
 
 import io.ByteReader;
@@ -549,5 +553,52 @@ public class ReadTests {
 		assertEquals(ItemIDKnownFolder.class, link.getTargetIdList().get(1).getClass());
 		assertEquals("<Downloads>\\pause.bat", link.getTargetIdList().buildPath());
 		assertEquals("C:\\Users\\admin\\Downloads\\pause.bat", link.resolveTarget());
+	}
+
+	// ============================
+	// === Malformed data tests ===
+	// ============================
+
+	private static final int HEADER_SIZE = 0x4c;
+	private static final int LINK_FLAGS_OFFSET = 0x14;
+	private static final int HAS_LINK_INFO = 0x2;
+	private static final int IS_UNICODE = 0x80;
+
+	// header of a real link followed by the given data, link flags are replaced
+	private byte[] createLinkData(int linkFlags, int... ints) throws IOException {
+		byte[] header = Arrays.copyOf(ReadTestData.textfilelink, HEADER_SIZE);
+		ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).putInt(LINK_FLAGS_OFFSET, linkFlags);
+
+		var data = new ByteArrayOutputStream();
+		data.write(header);
+		for (int value : ints)
+			data.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array());
+		return data.toByteArray();
+	}
+
+	// the sizes and the offsets below are read from the file, they should not be trusted beyond the end of the file
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestUnknownExtraBlockSizeBeyondEndOfFile() throws IOException, ShellLinkException {
+		// extra data block with unknown signature that declares ~2GB of data, followed by 8 bytes
+		createLink(createLinkData(IS_UNICODE, 0x7ffffff7, 0xa00000ff, 0, 0, 0));
+	}
+
+	// without the end of file check this takes a few seconds even on an in-memory stream, hence the short timeout
+	@Test(expected = IOException.class, timeout = 2000)
+	public void TestLinkInfoOffsetBeyondEndOfFile() throws IOException, ShellLinkException {
+		// link info: size, header size, flags (VolumeIDAndLocalBasePath), volume id offset ~2GB, local base path offset,
+		// common network relative link offset, common path suffix offset
+		createLink(createLinkData(IS_UNICODE | HAS_LINK_INFO, 28, 28, 1, 0x7fffff00, 28, 0, 28, 0));
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestStringSizeBeyondEndOfFile() throws IOException {
+		new ByteReader(new ByteArrayInputStream(new byte[] { 'a', 'b' })).readString(0x7ffffff7);
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestUnicodeStringSizeBeyondEndOfFile() throws IOException {
+		new ByteReader(new ByteArrayInputStream(new byte[] { 'a', 0, 'b', 0 })).readUnicodeStringNullTerm(0x3ffffff7);
 	}
 }

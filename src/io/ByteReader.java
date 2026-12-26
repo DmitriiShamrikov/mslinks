@@ -14,6 +14,8 @@
 */
 package io;
 
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteOrder;
@@ -80,14 +82,41 @@ public class ByteReader extends InputStream implements SerializerStream<ByteRead
 	public int read(byte[] b, int off, int len) throws IOException
 	{
 		int result = stream.read(b, off, len);
-		pos += result;
+		if (result > 0)
+		{
+			pos += result;
+		}
 		return result;
 	}
 	
 	@Override
 	public int read() throws IOException {
+		int value = stream.read();
+		if (value < 0)
+		{
+			throw new EOFException("Can't read 1 byte, reached end of file");
+		}
 		pos++;
-		return stream.read();
+		return value;
+	}
+
+	/**
+	 * reads exactly numBytes bytes. The buffer grows with the data that is actually read,
+	 * so a size taken from the file can't force an allocation larger than the file itself
+	 */
+	public byte[] readBytes(int numBytes) throws IOException
+	{
+		if (numBytes < 0)
+		{
+			throw new IOException(String.format("Can't read %d bytes", numBytes));
+		}
+
+		byte[] data = readNBytes(numBytes);
+		if (data.length != numBytes)
+		{
+			throw new EOFException(String.format("Can't read %d bytes, reached end of file", numBytes));
+		}
+		return data;
 	}
 
 	public long read(int numBytes) throws IOException
@@ -129,14 +158,14 @@ public class ByteReader extends InputStream implements SerializerStream<ByteRead
 	 */
 	public String readString(int sz) throws IOException {
 		if (sz == 0) return null;
-		byte[] buf = new byte[sz];
-		int i = 0;
-		for (; i<sz; i++) {
+		// sz comes from the file and is only an upper bound, don't allocate it upfront
+		var buf = new ByteArrayOutputStream();
+		for (int i = 0; i<sz; i++) {
 			int b = read();
 			if (b == 0) break;
-			buf[i] = (byte)b;
+			buf.write(b);
 		}
-		return new String(buf, 0, i);
+		return buf.toString();
 	}
 	
 	/**
@@ -145,14 +174,14 @@ public class ByteReader extends InputStream implements SerializerStream<ByteRead
 	 */
 	public String readUnicodeStringNullTerm(int sz) throws IOException {
 		if (sz == 0) return null;
-		char[] buf = new char[sz];
-		int i = 0;
-		for (; i<sz; i++) {
+		// sz comes from the file and is only an upper bound, don't allocate it upfront
+		var buf = new StringBuilder();
+		for (int i = 0; i<sz; i++) {
 			char c = (char)read(2);
 			if (c == 0) break;
-			buf[i] = c;
+			buf.append(c);
 		}
-		return new String(buf, 0, i);
+		return buf.toString();
 	}
 	
 	/**
