@@ -283,12 +283,7 @@ public class PropertyStore implements Serializable
 			try (var vectorBlock = serializer.beginBlock("Vector"))
 			{
 				int length = (int)serializer.read(4, "length");
-				Object[] arr = new Object[length];
-				for (int i = 0; i < length; ++i)
-				{
-					arr[i] = readValue(serializer, valueType, storeCharset);
-				}
-				return arr;
+				return readValues(serializer, valueType, storeCharset, length).toArray();
 			}
 		}
 		else if (isArray)
@@ -310,17 +305,24 @@ public class PropertyStore implements Serializable
 
 				int[] dimSizes = new int[numDimension];
 				int[] indexOffsets = new int[numDimension];
+				long totalSize = 0;
 				for (int i = 0; i < numDimension; ++i)
 				{
 					dimSizes[i] = (int)serializer.read(4, "dimension size");
 					indexOffsets[i] = (int)serializer.read(4, "index offset");
+					if (dimSizes[i] < 0)
+					{
+						throw new ShellLinkException();
+					}
+					totalSize += dimSizes[i];
 				}
 
+				// MultiArray allocates the total size, so the values are read first
+				var values = readValues(serializer, valueType, storeCharset, totalSize);
 				var marr = new PropertyStore.MultiArray(dimSizes, indexOffsets);
-				for (int i = 0; i < marr.totalSize(); ++i)
+				for (int i = 0; i < values.size(); ++i)
 				{
-					Object value = readValue(serializer, valueType, storeCharset);
-					marr.set(i, value);
+					marr.set(i, values.get(i));
 				}
 
 				return marr;
@@ -332,6 +334,31 @@ public class PropertyStore implements Serializable
 		}
 	}
 	
+	/**
+	 * reads count values of a vector or an array. The count comes from the file and is only an upper bound,
+	 * so the list grows with the values that are actually read instead of being allocated upfront
+	 */
+	private static ArrayList<Object> readValues(Serializer<ByteReader> serializer, int valueType, Charset charset, long count) throws IOException, ShellLinkException
+	{
+		if (count < 0 || count > Integer.MAX_VALUE)
+		{
+			throw new ShellLinkException();
+		}
+
+		var values = new ArrayList<Object>();
+		for (long i = 0; i < count; ++i)
+		{
+			int pos = serializer.getPosition();
+			values.add(readValue(serializer, valueType, charset));
+			if (serializer.getPosition() == pos)
+			{
+				// a value that takes no bytes can't be checked against the end of the file
+				throw new ShellLinkException();
+			}
+		}
+		return values;
+	}
+
 	private static Object readValue(Serializer<ByteReader> serializer, int valueType, Charset charset) throws IOException, ShellLinkException
 	{
 		boolean isVector = (valueType & VT_VECTOR) != 0;
