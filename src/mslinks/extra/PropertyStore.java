@@ -464,8 +464,7 @@ public class PropertyStore implements Serializable
 				try (var block = serializer.beginBlock(name))
 				{
 					int size = (int)serializer.read(4, Serializer.BLOCK_SIZE_NAME);
-					byte[] blob = new byte[size];
-					serializer.read(blob, 0, size, "data");
+					byte[] blob = serializer.readBytes(size, "data");
 					if ((size % 4) != 0)
 					{
 						serializer.seek(4 - (size % 4));
@@ -501,8 +500,7 @@ public class PropertyStore implements Serializable
 		try (var block = serializer.beginBlock(String.format("String (%d)", charset != null ? charset.name() : "unknow charset"), () -> str[0]))
 		{
 			int strSize = (int)serializer.read(4, Serializer.BLOCK_SIZE_NAME);
-			byte[] data = new byte[strSize];
-			serializer.read(data, 0, strSize, "str data");
+			byte[] data = serializer.readBytes(strSize, "str data");
 			if ((strSize % 4) != 0)
 			{
 				serializer.seek(4 - (strSize % 4));
