@@ -621,35 +621,43 @@ public class ReadTests {
 		new Serializer<>(new ByteReader(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 }))).readBytes(-1, "data");
 	}
 
-	// property store with one property whose typed value is the given bytes. The store is read directly:
-	// ShellLink creates extra data blocks through reflection and doesn't let their errors through
-	private PropertyStore createPropertyStore(int... valueBytes) throws IOException, ShellLinkException {
+	// link with a property store block that has one property whose typed value is the given bytes
+	private ShellLink createLinkWithProperty(int... valueBytes) throws IOException, ShellLinkException {
 		var data = new ByteArrayOutputStream();
-		// storage size, version, format id (16 bytes), property size, property id
-		for (int value : new int[] { 0x100, 0x53505331, 0, 0, 0, 0, 0x100, 2 })
-			data.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array());
+		// block size, block signature, storage size, version, format id (16 bytes), property size, property id
+		data.write(createLinkData(IS_UNICODE, 0x100, PropertyStore.signature, 0x100, 0x53505331, 0, 0, 0, 0, 0x100, 2));
 		data.write(0); // reserved
 		for (int b : valueBytes)
 			data.write(b);
-		return new PropertyStore(new ByteReader(new ByteArrayInputStream(data.toByteArray())).setLittleEndian(), 0x100);
+		return createLink(data.toByteArray());
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)
 	public void TestPropertyVectorLengthBeyondEndOfFile() throws IOException, ShellLinkException {
 		// VT_VECTOR | VT_I4, padding, length ~2GB, followed by a single value
-		createPropertyStore(0x03, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 1, 0, 0, 0);
+		createLinkWithProperty(0x03, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 1, 0, 0, 0);
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)
 	public void TestPropertyArraySizeBeyondEndOfFile() throws IOException, ShellLinkException {
 		// VT_ARRAY | VT_I4, padding, type, 1 dimension, dimension size ~2GB, index offset, followed by a single value
-		createPropertyStore(0x03, 0x20, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 0, 0, 0, 0, 1, 0, 0, 0);
+		createLinkWithProperty(0x03, 0x20, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 0, 0, 0, 0, 1, 0, 0, 0);
 	}
 
 	@Test(expected = ShellLinkException.class, timeout = 10000)
 	public void TestPropertyVectorOfValuesWithoutData() throws IOException, ShellLinkException {
 		// VT_VECTOR | VT_NULL, padding, length ~2GB: the values take no bytes, so the length can't be checked against the file
-		createPropertyStore(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f);
+		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f);
+	}
+
+	@Test(timeout = 10000)
+	public void TestMultiArrayGrowsWithValues() {
+		var marr = new PropertyStore.MultiArray(new int[] { 0x7ffffff0 }, new int[] { 0 });
+		marr.set(1, 5);
+		assertEquals(0x7ffffff0, marr.totalSize());
+		assertNull(marr.get(0));
+		assertEquals(5, marr.get(1));
+		assertNull(marr.get(2));
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)
