@@ -74,6 +74,7 @@ public class ShellLink {
 	private HashMap<Integer, Serializable> extra = new HashMap<>();
 	
 	private Path linkFileSource;
+	private boolean skipUnreadableExtraBlocks;
 	
 	public ShellLink() {
 		header = new ShellLinkHeader();
@@ -92,6 +93,15 @@ public class ShellLink {
 		parse(file);
 	}
 
+	/**
+	 * @param skipUnreadableExtraBlocks if true, an extra data block that fails to read is left out
+	 * and the rest of the link is read; if false, the link fails to read
+	 */
+	public ShellLink(Path file, boolean skipUnreadableExtraBlocks) throws IOException, ShellLinkException {
+		this.skipUnreadableExtraBlocks = skipUnreadableExtraBlocks;
+		parse(file);
+	}
+
 	private void parse(Path file) throws ShellLinkException, IOException {
 		try (InputStream in = Files.newInputStream(file)) {
 			parse(in);
@@ -100,6 +110,15 @@ public class ShellLink {
 	}
 	
 	public ShellLink(InputStream in) throws IOException, ShellLinkException {
+		parse(in);
+	}
+
+	/**
+	 * @param skipUnreadableExtraBlocks if true, an extra data block that fails to read is left out
+	 * and the rest of the link is read; if false, the link fails to read
+	 */
+	public ShellLink(InputStream in, boolean skipUnreadableExtraBlocks) throws IOException, ShellLinkException {
+		this.skipUnreadableExtraBlocks = skipUnreadableExtraBlocks;
 		parse(in);
 	}
 
@@ -116,6 +135,15 @@ public class ShellLink {
 	}
 
 	public ShellLink(Serializer<ByteReader> serializer) throws IOException, ShellLinkException {
+		parse(serializer);
+	}
+
+	/**
+	 * @param skipUnreadableExtraBlocks if true, an extra data block that fails to read is left out
+	 * and the rest of the link is read; if false, the link fails to read
+	 */
+	public ShellLink(Serializer<ByteReader> serializer, boolean skipUnreadableExtraBlocks) throws IOException, ShellLinkException {
+		this.skipUnreadableExtraBlocks = skipUnreadableExtraBlocks;
 		parse(serializer);
 	}
 	
@@ -139,6 +167,7 @@ public class ShellLink {
 		
 		while (true) {
 			try (var block = serializer.beginBlock("ExtraBlock")) {
+				int blockStart = serializer.getPosition();
 				int size = (int)serializer.read(4, Serializer.BLOCK_SIZE_NAME);
 				if (size < 4) break;
 				int sign = (int)serializer.read(4, "signature", v -> extraTypes.get((int)(long)v) != null ? extraTypes.get((int)(long)v).getTypeName() : "UNKNOWN");
@@ -155,6 +184,15 @@ public class ShellLink {
 				} catch (InvocationTargetException e) {
 					// the block failed to read itself: rethrow its error instead of hiding it
 					Throwable target = e.getTargetException();
+					if (skipUnreadableExtraBlocks && (target instanceof IOException || target instanceof ShellLinkException)) {
+						// the size of the block is known, so the next block can still be found.
+						// A block that has read beyond its own end can't be skipped
+						int unread = blockStart + size - serializer.getPosition();
+						if (unread >= 0) {
+							serializer.readBytes(unread, "unreadable block data");
+							continue;
+						}
+					}
 					if (target instanceof IOException)
 						throw (IOException)target;
 					if (target instanceof ShellLinkException)

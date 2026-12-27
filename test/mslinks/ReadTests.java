@@ -39,6 +39,7 @@ import mslinks.data.ItemIDKnownFolder;
 import mslinks.data.ItemIDRoot;
 import mslinks.data.VolumeID;
 import mslinks.extra.ConsoleData;
+import mslinks.extra.ConsoleFEData;
 import mslinks.extra.PropertyStore;
 
 public class ReadTests {
@@ -658,6 +659,35 @@ public class ReadTests {
 		assertNull(marr.get(0));
 		assertEquals(5, marr.get(1));
 		assertNull(marr.get(2));
+	}
+
+	// property store block with a wrong storage version followed by a console FE data block and the terminator
+	private byte[] createLinkDataWithUnreadableBlock(int blockSize) throws IOException {
+		return createLinkData(IS_UNICODE, blockSize, PropertyStore.signature, 8, 0xbad, 0xc, ConsoleFEData.signature, 0x409 << 16, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestUnreadableExtraBlock() throws IOException, ShellLinkException {
+		createLink(createLinkDataWithUnreadableBlock(0x10));
+	}
+
+	@Test(timeout = 10000)
+	public void TestUnreadableExtraBlockSkipped() throws IOException, ShellLinkException {
+		var serializer = new Serializer<>(new ByteReader(new ByteArrayInputStream(createLinkDataWithUnreadableBlock(0x10))), ENABLE_LOGGING);
+		serializer.setLittleEndian();
+		var link = new ShellLink(serializer, true);
+
+		assertFalse(link.HasPropertyStore());
+		assertTrue(link.HasConsoleFEData());
+		assertEquals("en-US", link.getLanguage());
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestUnreadableExtraBlockSizeBeyondEndOfFile() throws IOException, ShellLinkException {
+		// the block can't be skipped: its end is not in the file
+		var serializer = new Serializer<>(new ByteReader(new ByteArrayInputStream(createLinkDataWithUnreadableBlock(0x7ffffff0))), ENABLE_LOGGING);
+		serializer.setLittleEndian();
+		new ShellLink(serializer, true);
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)
