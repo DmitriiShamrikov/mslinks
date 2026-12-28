@@ -152,8 +152,20 @@ public class ShellLink {
 						extra.put(sign, (Serializable)cl.getConstructor(Serializer.class, int.class).newInstance(serializer, size));
 					else
 						extra.put(sign, new Stub(serializer, size, sign));
+				} catch (InvocationTargetException e) {
+					// the block failed to read itself: rethrow its error instead of hiding it
+					Throwable target = e.getTargetException();
+					if (target instanceof IOException)
+						throw (IOException)target;
+					if (target instanceof ShellLinkException)
+						throw (ShellLinkException)target;
+					if (target instanceof RuntimeException)
+						throw (RuntimeException)target;
+					if (target instanceof Error)
+						throw (Error)target;
+					throw new IllegalStateException(target);
 				} catch (InstantiationException | IllegalAccessException | IllegalArgumentException
-						| InvocationTargetException | NoSuchMethodException	| SecurityException e) {	
+						| NoSuchMethodException	| SecurityException e) {	
 					e.printStackTrace();
 				}
 			}

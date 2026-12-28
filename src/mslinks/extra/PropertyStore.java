@@ -23,6 +23,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.GregorianCalendar;
 import java.util.HashMap;
+import java.util.Objects;
 import java.util.TimeZone;
 
 import io.ByteReader;
@@ -95,19 +96,19 @@ public class PropertyStore implements Serializable
 	{
 		private int[] m_DimSizes;
 		private int[] m_IndexOffsets;
-		private Object[] m_Data;
+		private int m_TotalSize;
+		// grows with the values that are set, the sizes of the dimensions may come from a file
+		private ArrayList<Object> m_Data = new ArrayList<>();
 
 		public MultiArray(int[] dimSizes, int[] indexOffsets)
 		{
 			m_DimSizes = dimSizes;
 			m_IndexOffsets = indexOffsets;
 			
-			int totalSize = 0;
 			for (int i : dimSizes)
 			{
-				totalSize += i;
+				m_TotalSize += i;
 			}
-			m_Data = new Object[totalSize];
 		}
 
 		public int[] getDimimensions()
@@ -127,27 +128,33 @@ public class PropertyStore implements Serializable
 
 		public int totalSize()
 		{
-			return m_Data.length;
+			return m_TotalSize;
 		}
 
 		public Object get(int idx)
 		{
-			return m_Data[idx];
+			Objects.checkIndex(idx, m_TotalSize);
+			return idx < m_Data.size() ? m_Data.get(idx) : null;
 		}
 
 		public void set(int idx, Object value)
 		{
-			m_Data[idx] = value;
+			Objects.checkIndex(idx, m_TotalSize);
+			while (m_Data.size() <= idx)
+			{
+				m_Data.add(null);
+			}
+			m_Data.set(idx, value);
 		}
 
 		public Object get(int[] indexes) throws ShellLinkException
 		{
-			return m_Data[getIndex(indexes)];
+			return get(getIndex(indexes));
 		}
 
 		public void set(int[] indexes, Object value) throws ShellLinkException
 		{
-			m_Data[getIndex(indexes)] = value;
+			set(getIndex(indexes), value);
 		}
 
 		private int getIndex(int[] indexes) throws ShellLinkException
@@ -277,18 +284,17 @@ public class PropertyStore implements Serializable
 		serializer.read(2, "padding");
 		boolean isVector = (valueType & VT_VECTOR) != 0;
 		boolean isArray = (valueType & VT_ARRAY) != 0;
+		if (!isValidType(valueType))
+		{
+			throw new ShellLinkException("Invalid property type: " + typeToLog(valueType));
+		}
 
 		if (isVector)
 		{
 			try (var vectorBlock = serializer.beginBlock("Vector"))
 			{
 				int length = (int)serializer.read(4, "length");
-				Object[] arr = new Object[length];
-				for (int i = 0; i < length; ++i)
-				{
-					arr[i] = readValue(serializer, valueType, storeCharset);
-				}
-				return arr;
+				return readValues(serializer, valueType, storeCharset, length).toArray();
 			}
 		}
 		else if (isArray)
@@ -310,17 +316,23 @@ public class PropertyStore implements Serializable
 
 				int[] dimSizes = new int[numDimension];
 				int[] indexOffsets = new int[numDimension];
+				long totalSize = 0;
 				for (int i = 0; i < numDimension; ++i)
 				{
 					dimSizes[i] = (int)serializer.read(4, "dimension size");
 					indexOffsets[i] = (int)serializer.read(4, "index offset");
+					if (dimSizes[i] < 0)
+					{
+						throw new ShellLinkException();
+					}
+					totalSize += dimSizes[i];
 				}
 
+				var values = readValues(serializer, valueType, storeCharset, totalSize);
 				var marr = new PropertyStore.MultiArray(dimSizes, indexOffsets);
-				for (int i = 0; i < marr.totalSize(); ++i)
+				for (int i = 0; i < values.size(); ++i)
 				{
-					Object value = readValue(serializer, valueType, storeCharset);
-					marr.set(i, value);
+					marr.set(i, values.get(i));
 				}
 
 				return marr;
@@ -332,6 +344,107 @@ public class PropertyStore implements Serializable
 		}
 	}
 	
+	/**
+	 * checks if the type can be a vector, an array or a single value, see the comments of the VT_* constants
+	 */
+	private static boolean isValidType(int valueType)
+	{
+		boolean isVector = (valueType & VT_VECTOR) != 0;
+		boolean isArray = (valueType & VT_ARRAY) != 0;
+		int type = valueType & VT_TYPE_MASK;
+		if (isVector && isArray)
+		{
+			return false;
+		}
+		if (isVector)
+		{
+			return canBeVector(type);
+		}
+		if (isArray)
+		{
+			return canBeArray(type);
+		}
+		return type != VT_VARIANT;
+	}
+
+	private static boolean canBeVector(int type)
+	{
+		switch (type)
+		{
+			case VT_I2:
+			case VT_I4:
+			case VT_R4:
+			case VT_R8:
+			case VT_CY:
+			case VT_DATE:
+			case VT_BSTR:
+			case VT_ERROR:
+			case VT_BOOL:
+			case VT_VARIANT:
+			case VT_I1:
+			case VT_UI1:
+			case VT_UI2:
+			case VT_UI4:
+			case VT_I8:
+			case VT_UI8:
+			case VT_LPSTR:
+			case VT_LPWSTR:
+			case VT_FILETIME:
+			case VT_CF:
+			case VT_CLSID:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private static boolean canBeArray(int type)
+	{
+		switch (type)
+		{
+			case VT_I2:
+			case VT_I4:
+			case VT_R4:
+			case VT_R8:
+			case VT_CY:
+			case VT_DATE:
+			case VT_BSTR:
+			case VT_ERROR:
+			case VT_BOOL:
+			case VT_VARIANT:
+			case VT_DECIMAL:
+			case VT_I1:
+			case VT_UI1:
+			case VT_UI2:
+			case VT_UI4:
+			case VT_INT:
+			case VT_UINT:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * reads count values of a vector or an array. The count comes from the file and is only an upper bound,
+	 * so the list grows with the values that are actually read instead of being allocated upfront.
+	 * Every type that can be in a vector or an array takes at least one byte, so reading stops at the end of the file
+	 */
+	private static ArrayList<Object> readValues(Serializer<ByteReader> serializer, int valueType, Charset charset, long count) throws IOException, ShellLinkException
+	{
+		if (count < 0 || count > Integer.MAX_VALUE)
+		{
+			throw new ShellLinkException();
+		}
+
+		var values = new ArrayList<Object>();
+		for (long i = 0; i < count; ++i)
+		{
+			values.add(readValue(serializer, valueType, charset));
+		}
+		return values;
+	}
+
 	private static Object readValue(Serializer<ByteReader> serializer, int valueType, Charset charset) throws IOException, ShellLinkException
 	{
 		boolean isVector = (valueType & VT_VECTOR) != 0;
@@ -424,7 +537,7 @@ public class PropertyStore implements Serializable
 			}
 			case VT_DECIMAL:
 			{
-				var wrap = new BigDecimal[0];
+				var wrap = new BigDecimal[1];
 				try (var block = serializer.beginBlock("Decimal", () -> wrap[0] != null ? wrap[0].toString() : "???"))
 				{
 					serializer.read(2, "reserved");
