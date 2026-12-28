@@ -39,6 +39,8 @@ import mslinks.data.ItemIDKnownFolder;
 import mslinks.data.ItemIDRoot;
 import mslinks.data.VolumeID;
 import mslinks.extra.ConsoleData;
+import mslinks.extra.ConsoleFEData;
+import mslinks.extra.PropertyStore;
 
 public class ReadTests {
 	private static final boolean ENABLE_LOGGING = false;
@@ -618,6 +620,74 @@ public class ReadTests {
 	@Test(expected = IOException.class, timeout = 10000)
 	public void TestReadBytesNegativeSize() throws IOException {
 		new Serializer<>(new ByteReader(new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 }))).readBytes(-1, "data");
+	}
+
+	// link with a property store block that has one property whose typed value is the given bytes
+	private ShellLink createLinkWithProperty(int... valueBytes) throws IOException, ShellLinkException {
+		var data = new ByteArrayOutputStream();
+		// block size, block signature, storage size, version, format id (16 bytes), property size, property id
+		data.write(createLinkData(IS_UNICODE, 0x100, PropertyStore.signature, 0x100, 0x53505331, 0, 0, 0, 0, 0x100, 2));
+		data.write(0); // reserved
+		for (int b : valueBytes)
+			data.write(b);
+		return createLink(data.toByteArray());
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestPropertyVectorLengthBeyondEndOfFile() throws IOException, ShellLinkException {
+		// VT_VECTOR | VT_I4, padding, length ~2GB, followed by a single value
+		createLinkWithProperty(0x03, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 1, 0, 0, 0);
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestPropertyArraySizeBeyondEndOfFile() throws IOException, ShellLinkException {
+		// VT_ARRAY | VT_I4, padding, type, 1 dimension, dimension size ~2GB, index offset, followed by a single value
+		createLinkWithProperty(0x03, 0x20, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 0, 0, 0, 0, 1, 0, 0, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyVectorOfValuesWithoutData() throws IOException, ShellLinkException {
+		// VT_VECTOR | VT_NULL, padding, length ~2GB: the values take no bytes, so the length can't be checked against the file
+		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f);
+	}
+
+	@Test(timeout = 10000)
+	public void TestMultiArrayGrowsWithValues() {
+		var marr = new PropertyStore.MultiArray(new int[] { 0x7ffffff0 }, new int[] { 0 });
+		marr.set(1, 5);
+		assertEquals(0x7ffffff0, marr.totalSize());
+		assertNull(marr.get(0));
+		assertEquals(5, marr.get(1));
+		assertNull(marr.get(2));
+	}
+
+	// property store block with a wrong storage version followed by a console FE data block and the terminator
+	private byte[] createLinkDataWithUnreadableBlock(int blockSize) throws IOException {
+		return createLinkData(IS_UNICODE, blockSize, PropertyStore.signature, 8, 0xbad, 0xc, ConsoleFEData.signature, 0x409 << 16, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestUnreadableExtraBlock() throws IOException, ShellLinkException {
+		createLink(createLinkDataWithUnreadableBlock(0x10));
+	}
+
+	@Test(timeout = 10000)
+	public void TestUnreadableExtraBlockSkipped() throws IOException, ShellLinkException {
+		var serializer = new Serializer<>(new ByteReader(new ByteArrayInputStream(createLinkDataWithUnreadableBlock(0x10))), ENABLE_LOGGING);
+		serializer.setLittleEndian();
+		var link = new ShellLink(serializer, true);
+
+		assertFalse(link.HasPropertyStore());
+		assertTrue(link.HasConsoleFEData());
+		assertEquals("en-US", link.getLanguage());
+	}
+
+	@Test(expected = IOException.class, timeout = 10000)
+	public void TestUnreadableExtraBlockSizeBeyondEndOfFile() throws IOException, ShellLinkException {
+		// the block can't be skipped: its end is not in the file
+		var serializer = new Serializer<>(new ByteReader(new ByteArrayInputStream(createLinkDataWithUnreadableBlock(0x7ffffff0))), ENABLE_LOGGING);
+		serializer.setLittleEndian();
+		new ShellLink(serializer, true);
 	}
 
 	@Test(expected = IOException.class, timeout = 10000)
