@@ -165,10 +165,22 @@ public class ShellLink {
 		if (lf.hasIconLocation())
 			iconLocation = serializer.readUnicodeStringSizePadded("iconLocation");
 		
+		// the serializer skips what is left of a block that fails to read, so the next block can still be found
+		boolean skipLeftoverData = serializer.getSkipLeftoverData();
+		serializer.setSkipLeftoverData(skipUnreadableExtraBlocks || skipLeftoverData);
+		try {
+			parseExtraBlocks(serializer);
+		} finally {
+			serializer.setSkipLeftoverData(skipLeftoverData);
+		}
+	}
+
+	private void parseExtraBlocks(Serializer<ByteReader> serializer) throws ShellLinkException, IOException {
 		while (true) {
+			int blockStart = serializer.getPosition();
+			int size = 0;
 			try (var block = serializer.beginBlock("ExtraBlock")) {
-				int blockStart = serializer.getPosition();
-				int size = (int)serializer.read(4, Serializer.BLOCK_SIZE_NAME);
+				size = (int)serializer.read(4, Serializer.BLOCK_SIZE_NAME);
 				if (size < 4) break;
 				int sign = (int)serializer.read(4, "signature", v -> extraTypes.get((int)(long)v) != null ? extraTypes.get((int)(long)v).getTypeName() : "UNKNOWN");
 				try {
@@ -184,15 +196,6 @@ public class ShellLink {
 				} catch (InvocationTargetException e) {
 					// the block failed to read itself: rethrow its error instead of hiding it
 					Throwable target = e.getTargetException();
-					if (skipUnreadableExtraBlocks && (target instanceof IOException || target instanceof ShellLinkException)) {
-						// the size of the block is known, so the next block can still be found.
-						// A block that has read beyond its own end can't be skipped
-						int unread = blockStart + size - serializer.getPosition();
-						if (unread >= 0) {
-							serializer.readBytes(unread, "unreadable block data");
-							continue;
-						}
-					}
 					if (target instanceof IOException)
 						throw (IOException)target;
 					if (target instanceof ShellLinkException)
@@ -206,6 +209,10 @@ public class ShellLink {
 						| NoSuchMethodException	| SecurityException e) {	
 					e.printStackTrace();
 				}
+			} catch (IOException | ShellLinkException e) {
+				// a block that has no signature or has read beyond its own end can't be skipped
+				if (!skipUnreadableExtraBlocks || size < 8 || serializer.getPosition() - blockStart > size)
+					throw e;
 			}
 		}
 	}

@@ -34,6 +34,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 	private T m_Stream;
 	private boolean m_EnableLogging = false;
 	private boolean m_SuspendLogging = false;
+	private boolean m_SkipLeftoverData = false;
 	private ArrayList<Block> m_Blocks = new ArrayList<>();
 	private ArrayList<BlockSize> m_Sizes;
 
@@ -108,6 +109,25 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 	{
 		return m_EnableLogging && !m_SuspendLogging;
 	}
+
+	public boolean getSkipLeftoverData()
+	{
+		return m_SkipLeftoverData;
+	}
+
+	/**
+	 * if true, a block that ends before all of its declared size is read has the rest of its data skipped,
+	 * so the stream is left at the end of the block. It happens anyway when logging is active
+	 */
+	public void setSkipLeftoverData(boolean value)
+	{
+		m_SkipLeftoverData = value;
+	}
+
+	private boolean isTrackingBlockSize()
+	{
+		return isLoggingActive() || m_SkipLeftoverData;
+	}
 	
 	public int getPosition()
 	{
@@ -152,7 +172,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 			System.out.println(name);
 		}
 
-		if (isLoggingActive() || m_Sizes != null)
+		if (isTrackingBlockSize() || m_Sizes != null)
 		{
 			var block = new Block(formatter);
 			block.startPos = getPosition();
@@ -164,7 +184,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 
 	private void endBlock()
 	{
-		if (isLoggingActive())
+		if (isTrackingBlockSize())
 		{
 			boolean hasBeenFullySerialized = true;
 			var block = m_Blocks.get(m_Blocks.size() - 1);
@@ -184,20 +204,23 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 						}
 						catch (Exception e)
 						{
-							System.out.printf("failed to read leftover data (%d bytes) because: %s", size, e.getMessage());
+							if (isLoggingActive())
+							{
+								System.out.printf("failed to read leftover data (%d bytes) because: %s", size, e.getMessage());
+							}
 						}
 					}
 				}
 				else
 				{
-					if (bytesSerialized != block.size)
+					if (isLoggingActive() && bytesSerialized != block.size)
 					{
 						System.out.printf("Written %d bytes while expeced %d. This will not work", bytesSerialized, block.size);
 					}
 				}
 			}
 
-			if (hasBeenFullySerialized && block.formatter != null)
+			if (isLoggingActive() && hasBeenFullySerialized && block.formatter != null)
 			{
 				try
 				{
@@ -223,7 +246,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 			}
 		}
 
-		if (isLoggingActive() || m_Sizes != null)
+		if (isTrackingBlockSize() || m_Sizes != null)
 		{
 			m_Blocks.remove(m_Blocks.size() - 1);
 		}
@@ -334,7 +357,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 	{	
 		int value = asReader().read();
 		logByte(value, name, formatter);
-		if (isLoggingActive() && m_Blocks.size() > 0 && name.equals(BLOCK_SIZE_NAME))
+		if (isTrackingBlockSize() && m_Blocks.size() > 0 && name.equals(BLOCK_SIZE_NAME))
 		{
 			m_Blocks.get(m_Blocks.size() - 1).size = value;
 		}
@@ -350,7 +373,7 @@ public class Serializer<T extends SerializerStream<T>> implements Closeable
 	{
 		long value =  asReader().read(numBytes);
 		logValue(value, numBytes, name, formatter);
-		if (isLoggingActive() && m_Blocks.size() > 0 && name.equals(BLOCK_SIZE_NAME))
+		if (isTrackingBlockSize() && m_Blocks.size() > 0 && name.equals(BLOCK_SIZE_NAME))
 		{
 			m_Blocks.get(m_Blocks.size() - 1).size = (int)value;
 		}
