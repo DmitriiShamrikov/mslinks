@@ -625,7 +625,7 @@ public class ReadTests {
 	private ShellLink createLinkWithProperty(int... valueBytes) throws IOException, ShellLinkException {
 		var data = new ByteArrayOutputStream();
 		// block size, block signature, storage size, version, format id (16 bytes), property size, property id
-		data.write(createLinkData(IS_UNICODE, 0x100, PropertyStore.signature, 0x100, 0x53505331, 0, 0, 0, 0, 0x100, 2));
+		data.write(createLinkData(IS_UNICODE, 0x100, PropertyStore.signature, 0x100, PropertyStore.version, 0, 0, 0, 0, 0x100, 2));
 		data.write(0); // reserved
 		for (int b : valueBytes)
 			data.write(b);
@@ -648,6 +648,12 @@ public class ReadTests {
 	public void TestPropertyVectorOfValuesWithoutData() throws IOException, ShellLinkException {
 		// VT_VECTOR | VT_NULL, padding, length ~2GB: the values take no bytes, so the length can't be checked against the file
 		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyVectorOfValuesWithoutDataBeforeTerminalBlock() throws IOException, ShellLinkException {
+		// same vector, but the file goes on after it (terminal block), so the end of the file is never reached
+		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0);
 	}
 
 	@Test(timeout = 10000)
