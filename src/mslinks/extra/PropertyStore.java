@@ -284,6 +284,10 @@ public class PropertyStore implements Serializable
 		serializer.read(2, "padding");
 		boolean isVector = (valueType & VT_VECTOR) != 0;
 		boolean isArray = (valueType & VT_ARRAY) != 0;
+		if (!isValidType(valueType))
+		{
+			throw new ShellLinkException("Invalid property type: " + typeToLog(valueType));
+		}
 
 		if (isVector)
 		{
@@ -341,8 +345,90 @@ public class PropertyStore implements Serializable
 	}
 	
 	/**
+	 * checks if the type can be a vector, an array or a single value, see the comments of the VT_* constants
+	 */
+	private static boolean isValidType(int valueType)
+	{
+		boolean isVector = (valueType & VT_VECTOR) != 0;
+		boolean isArray = (valueType & VT_ARRAY) != 0;
+		int type = valueType & VT_TYPE_MASK;
+		if (isVector && isArray)
+		{
+			return false;
+		}
+		if (isVector)
+		{
+			return canBeVector(type);
+		}
+		if (isArray)
+		{
+			return canBeArray(type);
+		}
+		return type != VT_VARIANT;
+	}
+
+	private static boolean canBeVector(int type)
+	{
+		switch (type)
+		{
+			case VT_I2:
+			case VT_I4:
+			case VT_R4:
+			case VT_R8:
+			case VT_CY:
+			case VT_DATE:
+			case VT_BSTR:
+			case VT_ERROR:
+			case VT_BOOL:
+			case VT_VARIANT:
+			case VT_I1:
+			case VT_UI1:
+			case VT_UI2:
+			case VT_UI4:
+			case VT_I8:
+			case VT_UI8:
+			case VT_LPSTR:
+			case VT_LPWSTR:
+			case VT_FILETIME:
+			case VT_CF:
+			case VT_CLSID:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private static boolean canBeArray(int type)
+	{
+		switch (type)
+		{
+			case VT_I2:
+			case VT_I4:
+			case VT_R4:
+			case VT_R8:
+			case VT_CY:
+			case VT_DATE:
+			case VT_BSTR:
+			case VT_ERROR:
+			case VT_BOOL:
+			case VT_VARIANT:
+			case VT_DECIMAL:
+			case VT_I1:
+			case VT_UI1:
+			case VT_UI2:
+			case VT_UI4:
+			case VT_INT:
+			case VT_UINT:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	/**
 	 * reads count values of a vector or an array. The count comes from the file and is only an upper bound,
-	 * so the list grows with the values that are actually read instead of being allocated upfront
+	 * so the list grows with the values that are actually read instead of being allocated upfront.
+	 * Every type that can be in a vector or an array takes at least one byte, so reading stops at the end of the file
 	 */
 	private static ArrayList<Object> readValues(Serializer<ByteReader> serializer, int valueType, Charset charset, long count) throws IOException, ShellLinkException
 	{
@@ -354,13 +440,7 @@ public class PropertyStore implements Serializable
 		var values = new ArrayList<Object>();
 		for (long i = 0; i < count; ++i)
 		{
-			int pos = serializer.getPosition();
 			values.add(readValue(serializer, valueType, charset));
-			if (serializer.getPosition() == pos)
-			{
-				// a value that takes no bytes can't be checked against the end of the file
-				throw new ShellLinkException();
-			}
 		}
 		return values;
 	}

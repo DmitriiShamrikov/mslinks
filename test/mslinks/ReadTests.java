@@ -646,7 +646,8 @@ public class ReadTests {
 
 	@Test(expected = ShellLinkException.class, timeout = 10000)
 	public void TestPropertyVectorOfValuesWithoutData() throws IOException, ShellLinkException {
-		// VT_VECTOR | VT_NULL, padding, length ~2GB: the values take no bytes, so the length can't be checked against the file
+		// VT_VECTOR | VT_NULL, padding, length ~2GB: VT_NULL can't be in a vector, its values take no bytes,
+		// so the length can't be checked against the file
 		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f);
 	}
 
@@ -654,6 +655,41 @@ public class ReadTests {
 	public void TestPropertyVectorOfValuesWithoutDataBeforeTerminalBlock() throws IOException, ShellLinkException {
 		// same vector, but the file goes on after it (terminal block), so the end of the file is never reached
 		createLinkWithProperty(0x01, 0x10, 0, 0, 0xf0, 0xff, 0xff, 0x7f, 0, 0, 0, 0, 0, 0, 0, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyVectorOfTypeNotAllowedInVector() throws IOException, ShellLinkException {
+		// VT_VECTOR | VT_DECIMAL, padding, length 1, followed by 16 bytes of a decimal
+		createLinkWithProperty(0x0e, 0x10, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyArrayOfTypeNotAllowedInArray() throws IOException, ShellLinkException {
+		// VT_ARRAY | VT_I8, padding, type, 1 dimension, dimension size 1, index offset, followed by a single value
+		createLinkWithProperty(0x14, 0x20, 0, 0, 0x14, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyVectorAndArrayTogether() throws IOException, ShellLinkException {
+		// VT_VECTOR | VT_ARRAY | VT_I4, padding, length 1, followed by a single value
+		createLinkWithProperty(0x03, 0x30, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
+	}
+
+	@Test(expected = ShellLinkException.class, timeout = 10000)
+	public void TestPropertyVariantOutsideVectorOrArray() throws IOException, ShellLinkException {
+		// VT_VARIANT, padding, followed by a VT_I4 value
+		createLinkWithProperty(0x0c, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0);
+	}
+
+	@Test(timeout = 10000)
+	public void TestPropertyVectorOfAllowedType() throws IOException, ShellLinkException {
+		var data = new ByteArrayOutputStream();
+		// block size, block signature, storage size, version, format id (16 bytes), property size, property id
+		data.write(createLinkData(IS_UNICODE, 65, PropertyStore.signature, 53, PropertyStore.version, 0, 0, 0, 0, 25, 2));
+		// reserved, VT_VECTOR | VT_I4, padding, length 2, two values, then the terminal property, storage and block
+		data.write(new byte[] { 0, 0x03, 0x10, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+		var link = createLink(data.toByteArray());
+		assertArrayEquals(new Object[] { 1, 2 }, (Object[])link.getPropertyStore().getPropertyStorage().get(0).get(2));
 	}
 
 	@Test(timeout = 10000)
